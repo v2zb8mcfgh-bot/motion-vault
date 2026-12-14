@@ -136,48 +136,26 @@ export async function verifyGithubConnection(
 export async function fetchVaultFromGithub(
   cfg: GithubCloudConfig = loadCloudConfig()
 ): Promise<PersistedVault | null> {
-  // 1A. When token is provided, use real-time GitHub Contents API (supports private repos + 5000 req/hr)
-  if (cfg.owner && cfg.repo && cfg.token) {
+  // 1. Primary Real-Time Read (0s cache, works up to 100MB via vnd.github.raw+json for both token & public!)
+  if (cfg.owner && cfg.repo) {
     try {
       const apiUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${VAULT_REPO_PATH}?ref=${encodeURIComponent(
         cfg.branch || 'main'
       )}&_t=${Date.now()}`;
       const res = await fetch(apiUrl, {
-        headers: ghHeaders(cfg.token),
+        headers: ghHeaders(cfg.token, 'application/vnd.github.raw+json'),
         cache: 'no-store',
       });
       if (res.ok) {
-        const meta = (await res.json()) as { content?: string; download_url?: string };
-        if (meta.content) {
-          const decoded = base64ToUtf8(meta.content);
-          return JSON.parse(decoded) as PersistedVault;
-        }
-        if (meta.download_url) {
-          const rawRes = await fetch(`${meta.download_url}?_t=${Date.now()}`, { cache: 'no-store' });
-          if (rawRes.ok) return (await rawRes.json()) as PersistedVault;
-        }
+        const text = await res.text();
+        return JSON.parse(text) as PersistedVault;
       }
     } catch {
       // Fallback below
     }
   }
 
-  // 1B. Public fast-path without 60/hr API rate limit or 1MB base64 cap
-  if (cfg.owner && cfg.repo) {
-    try {
-      const rawUrl = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${encodeURIComponent(
-        cfg.branch || 'main'
-      )}/${VAULT_REPO_PATH}?_t=${Date.now()}`;
-      const rawRes = await fetch(rawUrl, { cache: 'no-store' });
-      if (rawRes.ok) {
-        return (await rawRes.json()) as PersistedVault;
-      }
-    } catch {
-      // Fallback to static deployed ./cloud-data/vault.json
-    }
-  }
-
-  // 2. Fallback: Try static deployed ./cloud-data/vault.json on Cloudflare Pages / GitHub Pages
+  // 2. Fallback: Deployed ./cloud-data/vault.json on GitHub Pages / Cloudflare Pages CDN
   if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
     try {
       const staticRes = await fetch(`./cloud-data/vault.json?_t=${Date.now()}`, { cache: 'no-store' });
@@ -186,6 +164,21 @@ export async function fetchVaultFromGithub(
         if (ct.includes('application/json') || ct.includes('text/plain')) {
           return (await staticRes.json()) as PersistedVault;
         }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Secondary Fallback: raw.githubusercontent.com
+  if (cfg.owner && cfg.repo) {
+    try {
+      const rawUrl = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${encodeURIComponent(
+        cfg.branch || 'main'
+      )}/${VAULT_REPO_PATH}?_t=${Date.now()}`;
+      const rawRes = await fetch(rawUrl, { cache: 'no-store' });
+      if (rawRes.ok) {
+        return (await rawRes.json()) as PersistedVault;
       }
     } catch {
       // ignore
