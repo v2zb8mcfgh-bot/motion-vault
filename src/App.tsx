@@ -72,10 +72,20 @@ export function App() {
   const persistVault = useCallback(
     async (next: PersistedVault, successMsg?: string) => {
       setVault(next);
-      const { syncedToCloud } = await saveVaultState(next);
+      const currentStatus = getSyncStatus();
+      if (currentStatus === 'cloud-rw') {
+        showNotification('☁️ 正在同步至 GitHub 云端仓库...');
+      }
+      const { ok, syncedToCloud } = await saveVaultState(next);
       setSyncStatus(getSyncStatus());
       if (successMsg) {
-        showNotification(syncedToCloud ? `${successMsg}（已同步至云端）` : successMsg);
+        if (syncedToCloud) {
+          showNotification(`✅ ${successMsg}（已永久同步至云端）`);
+        } else if (currentStatus === 'cloud-rw' && !ok) {
+          showNotification(`⚠️ 已存本机，但云端写入失败，请点右上角 ☁️ 检查 Token 权限`);
+        } else {
+          showNotification(`${successMsg}（已存本机浏览器，点右上角 ☁️ 填密钥可同步上云）`);
+        }
       }
     },
     [showNotification]
@@ -138,7 +148,11 @@ export function App() {
     } else {
       nextCustom = [saved, ...vault.customAssets];
     }
-    persistVault({ ...vault, customAssets: nextCustom }, `已保存：${saved.title}`);
+    const nextDeleted = (vault.deletedCustomIds || []).filter((id) => id !== saved.id);
+    persistVault(
+      { ...vault, customAssets: nextCustom, deletedCustomIds: nextDeleted },
+      `已保存：${saved.title}`
+    );
     setEditingAsset(null);
   };
 
@@ -150,12 +164,18 @@ export function App() {
       isPreset && !vault.hiddenPresetIds.includes(target.id)
         ? [...vault.hiddenPresetIds, target.id]
         : vault.hiddenPresetIds;
+    const prevDeleted = vault.deletedCustomIds || [];
+    const nextDeleted =
+      !isPreset && !prevDeleted.includes(target.id)
+        ? [...prevDeleted, target.id]
+        : prevDeleted;
 
     persistVault(
       {
         ...vault,
         customAssets: nextCustom,
         hiddenPresetIds: nextHidden,
+        deletedCustomIds: nextDeleted,
       },
       `已删除素材：${target.title}`
     );
@@ -306,6 +326,11 @@ export function App() {
         open={uploadOpen}
         editingAsset={editingAsset}
         categories={allCategories}
+        syncStatus={syncStatus}
+        onOpenCloudSync={() => {
+          setUploadOpen(false);
+          setCloudModalOpen(true);
+        }}
         onClose={() => {
           setUploadOpen(false);
           setEditingAsset(null);

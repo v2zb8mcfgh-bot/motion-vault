@@ -13,6 +13,7 @@ export interface PersistedVault {
   customCategories: CategoryItem[];
   favorites: string[];
   hiddenPresetIds: string[];
+  deletedCustomIds?: string[];
 }
 
 export type StorageSyncStatus = 'cloud-rw' | 'cloud-ro' | 'local';
@@ -27,6 +28,7 @@ const EMPTY_VAULT: PersistedVault = {
   customCategories: [],
   favorites: [],
   hiddenPresetIds: [],
+  deletedCustomIds: [],
 };
 
 function openIdb(): Promise<IDBDatabase> {
@@ -78,22 +80,42 @@ export function normalizeVault(raw: Partial<PersistedVault> | null | undefined):
     customCategories: Array.isArray(raw.customCategories) ? raw.customCategories : [],
     favorites: Array.isArray(raw.favorites) ? raw.favorites : [],
     hiddenPresetIds: Array.isArray(raw.hiddenPresetIds) ? raw.hiddenPresetIds : [],
+    deletedCustomIds: Array.isArray(raw.deletedCustomIds) ? raw.deletedCustomIds : [],
   };
 }
 
-export function mergeVaults(primary: PersistedVault, secondary: PersistedVault): PersistedVault {
-  const seenAssets = new Set<string>();
-  const mergedAssets: DesignAsset[] = [];
-  for (const item of [...primary.customAssets, ...secondary.customAssets]) {
-    if (!seenAssets.has(item.id)) {
-      seenAssets.add(item.id);
-      mergedAssets.push(item);
+export function mergeVaults(localV: PersistedVault, cloudV: PersistedVault): PersistedVault {
+  const deletedSet = new Set<string>([
+    ...(localV.deletedCustomIds || []),
+    ...(cloudV.deletedCustomIds || []),
+  ]);
+
+  // Map by ID, preferring whichever version has a newer updatedAt/createdAt timestamp
+  const assetMap = new Map<string, DesignAsset>();
+  for (const item of [...cloudV.customAssets, ...localV.customAssets]) {
+    if (deletedSet.has(item.id)) continue;
+    const existing = assetMap.get(item.id);
+    if (!existing) {
+      assetMap.set(item.id, item);
+    } else {
+      const tNew = Date.parse(item.updatedAt || item.createdAt || '0') || 0;
+      const tOld = Date.parse(existing.updatedAt || existing.createdAt || '0') || 0;
+      if (tNew >= tOld) {
+        assetMap.set(item.id, item);
+      }
     }
   }
 
+  // Sort custom assets newest first
+  const mergedAssets = Array.from(assetMap.values()).sort((a, b) => {
+    const ta = Date.parse(a.createdAt || '0') || 0;
+    const tb = Date.parse(b.createdAt || '0') || 0;
+    return tb - ta;
+  });
+
   const seenCats = new Set<string>();
   const mergedCats: CategoryItem[] = [];
-  for (const cat of [...primary.customCategories, ...secondary.customCategories]) {
+  for (const cat of [...localV.customCategories, ...cloudV.customCategories]) {
     if (!seenCats.has(cat.id)) {
       seenCats.add(cat.id);
       mergedCats.push(cat);
@@ -103,8 +125,9 @@ export function mergeVaults(primary: PersistedVault, secondary: PersistedVault):
   return {
     customAssets: mergedAssets,
     customCategories: mergedCats,
-    favorites: Array.from(new Set([...primary.favorites, ...secondary.favorites])),
-    hiddenPresetIds: Array.from(new Set([...primary.hiddenPresetIds, ...secondary.hiddenPresetIds])),
+    favorites: Array.from(new Set([...localV.favorites, ...cloudV.favorites])),
+    hiddenPresetIds: Array.from(new Set([...localV.hiddenPresetIds, ...cloudV.hiddenPresetIds])),
+    deletedCustomIds: Array.from(deletedSet),
   };
 }
 
@@ -116,15 +139,20 @@ export function getSyncStatus(): StorageSyncStatus {
 }
 
 export async function loadLocalOnlyVault(): Promise<PersistedVault> {
-  if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
+  const idbRaw = await readIdb();
+  const idbVault = idbRaw ? normalizeVault(idbRaw) : null;
+
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ) {
     try {
       const res = await fetch('/api/vault');
       if (res.ok) {
         const ct = res.headers.get('content-type') || '';
         if (ct.includes('application/json')) {
           const diskVault = normalizeVault((await res.json()) as Partial<PersistedVault>);
-          const idbRaw = await readIdb();
-          return idbRaw ? mergeVaults(diskVault, normalizeVault(idbRaw)) : diskVault;
+          return idbVault ? mergeVaults(idbVault, diskVault) : diskVault;
         }
       }
     } catch {
@@ -132,8 +160,7 @@ export async function loadLocalOnlyVault(): Promise<PersistedVault> {
     }
   }
 
-  const idbData = await readIdb();
-  if (idbData) return normalizeVault(idbData);
+  if (idbVault) return idbVault;
 
   try {
     const raw = localStorage.getItem(LOCAL_BACKUP_KEY);
@@ -153,19 +180,21 @@ export async function loadVaultState(): Promise<{
   const status = getSyncStatus();
   const localData = await loadLocalOnlyVault();
 
-  // Try loading from Cloud (GitHub API or deployed ./cloud-data/vault.json)
+  // Load from Cloud and ALWAYS merge with local IndexedDB so local uploads NEVER disappear on refresh!
   const cloudRaw = await fetchVaultFromGithub(cfg);
   if (cloudRaw) {
     const cloudVault = normalizeVault(cloudRaw);
-    // If cloud is populated, cloud is source of truth; if cloud is brand-new empty while local has items, preserve local items!
-    const finalVault =
-      cloudVault.customAssets.length === 0 && localData.customAssets.length > 0
-        ? mergeVaults(localData, cloudVault)
-        : cloudVault;
+    const merged = mergeVaults(localData, cloudVault);
 
-    await writeIdb(finalVault);
+    await writeIdb(merged);
+
+    // If write token IS configured and local had unpushed new items, auto-push them to cloud in background!
+    if (hasCloudWriteConfig(cfg) && merged.customAssets.length > cloudVault.customAssets.length) {
+      pushVaultToGithub(merged, cfg, 'sync: auto-push pending local uploads').catch(() => {});
+    }
+
     return {
-      data: finalVault,
+      data: merged,
       syncStatus: status === 'local' && cloudVault.customAssets.length > 0 ? 'cloud-ro' : status,
     };
   }
@@ -196,7 +225,7 @@ export async function saveVaultState(
     }).catch(() => {});
   }
 
-  // Sync directly to GitHub Cloud if configured!
+  // Sync directly to GitHub Cloud if Token is configured
   const cfg = loadCloudConfig();
   if (hasCloudWriteConfig(cfg)) {
     const cloudOk = await pushVaultToGithub(vault, cfg);
@@ -227,15 +256,16 @@ export function readFileAsText(file: File): Promise<string> {
 export async function uploadMediaToDisk(file: File): Promise<string> {
   const dataUrl = await readFileAsDataUrl(file);
 
-  // 1. Upload directly to GitHub Cloud repo if connected
   const cfg = loadCloudConfig();
   if (hasCloudWriteConfig(cfg)) {
     const cloudUrl = await uploadMediaToGithub(file.name, dataUrl, cfg);
     if (cloudUrl) return cloudUrl;
   }
 
-  // 2. Upload to local Node disk server if running locally
-  if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ) {
     try {
       const res = await fetch('/api/vault/upload-media', {
         method: 'POST',

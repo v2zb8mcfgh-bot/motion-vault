@@ -23,13 +23,15 @@ import type {
   TokenColorItem,
 } from '../types';
 import { AssetPreviewStage } from './AssetPreviewStage';
-import { readFileAsText, uploadMediaToDisk } from '../utils/storage';
+import { readFileAsText, uploadMediaToDisk, type StorageSyncStatus } from '../utils/storage';
 
 interface UploadAssetModalProps {
   open: boolean;
   editingAsset: DesignAsset | null;
   defaultCategoryId?: string;
   categories: CategoryItem[];
+  syncStatus?: StorageSyncStatus;
+  onOpenCloudSync?: () => void;
   onClose: () => void;
   onSave: (asset: DesignAsset) => void;
   onNotify: (msg: string) => void;
@@ -91,6 +93,8 @@ export function UploadAssetModal({
   editingAsset,
   defaultCategoryId,
   categories,
+  syncStatus = 'local',
+  onOpenCloudSync,
   onClose,
   onSave,
   onNotify,
@@ -848,21 +852,34 @@ export function UploadAssetModal({
               </div>
             </div>
 
-            <div className="mt-6 flex items-center justify-end gap-3 border-t border-[#262626] pt-4">
-              <button
-                type="button"
-                onClick={onClose}
-                className="ms-tactile-pill rounded-full px-5 py-2.5 text-xs font-medium text-[#bdbdbd] hover:text-white"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                className="ms-chrome-cta flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-bold"
-              >
-                <Check size={15} />
-                <span>{editingAsset ? '保存修改到本地库' : '保存到我的素材库'}</span>
-              </button>
+            <div className="mt-6 space-y-3 border-t border-[#262626] pt-4">
+              {syncStatus !== 'cloud-rw' && onOpenCloudSync && (
+                <button
+                  type="button"
+                  onClick={onOpenCloudSync}
+                  className="flex w-full items-center justify-between rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-left text-[11px] text-amber-200 transition hover:bg-amber-500/15"
+                >
+                  <span>当前仅保存在本机浏览器（未填云同步密钥）</span>
+                  <span className="shrink-0 font-bold underline">去填 Token 开启上云 →</span>
+                </button>
+              )}
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="ms-tactile-pill rounded-full px-5 py-2.5 text-xs font-medium text-[#bdbdbd] hover:text-white"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="ms-chrome-cta flex items-center gap-1.5 rounded-full px-6 py-2.5 text-xs font-bold"
+                >
+                  <Check size={15} />
+                  <span>{editingAsset ? '保存修改' : '保存到我的素材库'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </form>

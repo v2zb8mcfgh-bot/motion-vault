@@ -8,9 +8,10 @@ export interface GithubCloudConfig {
 }
 
 const CLOUD_CONFIG_KEY = 'motion_vault_gh_config_v1';
-const VAULT_REPO_PATH = 'public/cloud-data/vault.json';
+const VAULT_DIR_PATH = 'public/cloud-data';
+const VAULT_FILENAME = 'vault.json';
+const VAULT_REPO_PATH = `${VAULT_DIR_PATH}/${VAULT_FILENAME}`;
 
-// Built-in defaults (auto-populated once repo is configured in .env.production or vite config)
 const DEFAULT_OWNER = import.meta.env.VITE_GH_OWNER || '';
 const DEFAULT_REPO = import.meta.env.VITE_GH_REPO || '';
 const DEFAULT_BRANCH = import.meta.env.VITE_GH_BRANCH || 'main';
@@ -21,8 +22,8 @@ export function loadCloudConfig(): GithubCloudConfig {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<GithubCloudConfig>;
       return {
-        owner: (parsed.owner ?? DEFAULT_OWNER).trim(),
-        repo: (parsed.repo ?? DEFAULT_REPO).trim(),
+        owner: (parsed.owner || DEFAULT_OWNER).trim(),
+        repo: (parsed.repo || DEFAULT_REPO).trim(),
         branch: (parsed.branch || DEFAULT_BRANCH).trim(),
         token: (parsed.token || '').trim(),
       };
@@ -31,7 +32,6 @@ export function loadCloudConfig(): GithubCloudConfig {
     // ignore
   }
 
-  // Also try auto-detecting if hosted on *.github.io/<repo>
   let detectedOwner = DEFAULT_OWNER;
   let detectedRepo = DEFAULT_REPO;
   if (typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')) {
@@ -79,16 +79,6 @@ function utf8ToBase64(str: string): string {
   return btoa(binary);
 }
 
-function base64ToUtf8(b64: string): string {
-  const clean = b64.replace(/\s+/g, '');
-  const binary = atob(clean);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new TextDecoder('utf-8').decode(bytes);
-}
-
 function ghHeaders(token?: string, accept = 'application/vnd.github+json'): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: accept,
@@ -119,7 +109,7 @@ export async function verifyGithubConnection(
     }
     const info = (await res.json()) as { private?: boolean; permissions?: { push?: boolean } };
     if (cfg.token && info.permissions && info.permissions.push === false) {
-      return { ok: false, message: '当前 Token 没有该仓库的写入 (Contents Read & Write) 权限' };
+      return { ok: false, message: '当前 Token 没有该仓库的写入 (repo) 权限' };
     }
     return {
       ok: true,
@@ -136,7 +126,7 @@ export async function verifyGithubConnection(
 export async function fetchVaultFromGithub(
   cfg: GithubCloudConfig = loadCloudConfig()
 ): Promise<PersistedVault | null> {
-  // 1. Primary Real-Time Read (0s cache, works up to 100MB via vnd.github.raw+json for both token & public!)
+  // 1. Primary Real-Time Read (0s cache, works up to 100MB via vnd.github.raw+json)
   if (cfg.owner && cfg.repo) {
     try {
       const apiUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${VAULT_REPO_PATH}?ref=${encodeURIComponent(
@@ -188,7 +178,7 @@ export async function fetchVaultFromGithub(
   return null;
 }
 
-// Serialized write queue so rapid favorite/upload clicks never hit SHA conflict (409)
+// Serialized write queue so rapid clicks never hit SHA conflict (409)
 let saveQueue: Promise<boolean> = Promise.resolve(true);
 
 export function pushVaultToGithub(
@@ -203,22 +193,25 @@ export function pushVaultToGithub(
   saveQueue = saveQueue
     .catch(() => false)
     .then(async () => {
-      const apiUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${VAULT_REPO_PATH}`;
       let existingSha: string | undefined;
 
-      // Get latest SHA first
-      const getRes = await fetch(
-        `${apiUrl}?ref=${encodeURIComponent(cfg.branch || 'main')}&_t=${Date.now()}`,
-        {
-          headers: ghHeaders(cfg.token),
-          cache: 'no-store',
+      // Look up SHA via parent directory listing (fast 500-byte response, NEVER hits 1MB blob limit!)
+      const dirUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${VAULT_DIR_PATH}?ref=${encodeURIComponent(
+        cfg.branch || 'main'
+      )}&_t=${Date.now()}`;
+      const dirRes = await fetch(dirUrl, {
+        headers: ghHeaders(cfg.token),
+        cache: 'no-store',
+      });
+      if (dirRes.ok) {
+        const entries = (await dirRes.json()) as Array<{ name?: string; sha?: string }>;
+        if (Array.isArray(entries)) {
+          const target = entries.find((e) => e.name === VAULT_FILENAME);
+          existingSha = target?.sha;
         }
-      );
-      if (getRes.ok) {
-        const meta = (await getRes.json()) as { sha?: string };
-        existingSha = meta.sha;
       }
 
+      const apiUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${VAULT_REPO_PATH}`;
       const contentB64 = utf8ToBase64(JSON.stringify(vault, null, 2));
       const putRes = await fetch(apiUrl, {
         method: 'PUT',
@@ -279,6 +272,5 @@ export async function uploadMediaToGithub(
     content?: { download_url?: string };
   };
 
-  // Return download_url if public/available immediately, or site-relative /cloud-data/uploads/...
-  return result.content?.download_url || `/cloud-data/uploads/${finalName}`;
+  return result.content?.download_url || `./cloud-data/uploads/${finalName}`;
 }
