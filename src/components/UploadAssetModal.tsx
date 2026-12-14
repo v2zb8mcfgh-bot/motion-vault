@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
-  FolderUp,
+  UploadCloud,
+  RefreshCw,
   Code2,
   Shapes,
   Film,
@@ -412,8 +413,44 @@ export function UploadAssetModal({
     onClose();
   };
 
+  const handlePasteUpload = (e: React.ClipboardEvent) => {
+    const targetEl = e.target as HTMLElement | null;
+    const isTypingField =
+      targetEl &&
+      (targetEl.tagName === 'INPUT' ||
+        targetEl.tagName === 'TEXTAREA' ||
+        targetEl.isContentEditable);
+
+    // 1. Pasted files / screenshots / copied images from clipboard always upload
+    if (e.clipboardData.files && e.clipboardData.files.length > 0) {
+      e.preventDefault();
+      handleFilesUpload(e.clipboardData.files);
+      return;
+    }
+
+    // 2. If pasting outside an input/textarea (e.g. directly onto the upload box/modal), import SVG or HTML/Code text!
+    if (!isTypingField) {
+      const pastedText = e.clipboardData.getData('text/plain')?.trim();
+      if (pastedText) {
+        e.preventDefault();
+        if (/^<svg[\s>]/i.test(pastedText)) {
+          setPreviewMode('svg');
+          setCategoryId('icons-svg');
+          setSingleSvg(pastedText);
+          updateCurrentVariant({ code: pastedText, language: 'svg', label: 'SVG 源码' });
+          onNotify('已通过粘贴导入 SVG 矢量代码');
+        } else {
+          setPreviewMode('html');
+          updateCurrentVariant({ code: pastedText });
+          onNotify('已通过粘贴导入代码');
+        }
+      }
+    }
+  };
+
   return (
     <div
+      onPaste={handlePasteUpload}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -455,65 +492,65 @@ export function UploadAssetModal({
         >
           {/* Left Column */}
           <div className="space-y-4 p-6 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-[#8e8e8e]">
+            <div>
+              <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#8e8e8e]">
                 1. 选择素材类型
               </label>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="ms-tactile-pill flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[#d4d4d4] hover:text-white"
-              >
-                <FolderUp size={13} />
-                <span>{uploadingMedia ? '上传中...' : '选择本地文件'}</span>
-              </button>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[
-                { id: 'html', label: '网页 / 动效代码', icon: Code2 },
-                { id: 'svg', label: '图标 / SVG 集', icon: Shapes },
-                { id: 'media', label: '动图 / 视频 / 视觉', icon: Film },
-                { id: 'tokens', label: '配色 / CSS 变量', icon: Palette },
-              ].map((m) => {
-                const Icon = m.icon;
-                const active = previewMode === m.id;
-                return (
-                  <button
-                    type="button"
-                    key={m.id}
-                    onClick={() => {
-                      setPreviewMode(m.id as PreviewMode);
-                      if (m.id === 'svg') setCategoryId('icons-svg');
-                      if (m.id === 'tokens') setCategoryId('design-tokens');
-                    }}
-                    className={`flex items-center justify-center gap-1.5 rounded-full px-3 py-2.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-[#f5f5f5] text-[#09090b]'
-                        : 'ms-tactile-pill text-[#a3a3a3] hover:text-white'
-                    }`}
-                  >
-                    <Icon size={14} />
-                    <span>{m.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {previewMode === 'media' && (
-              <div className="flex items-center justify-between rounded-2xl border border-[#2c2c2c] bg-[#141414] px-4 py-3">
-                <span className="truncate text-xs text-[#a3a3a3]">
-                  {mediaUrl ? `已加载媒体：${mediaUrl.slice(0, 48)}` : '尚未选择图片或视频文件'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="ms-chrome-cta shrink-0 rounded-full px-4 py-1.5 text-xs font-bold"
-                >
-                  选择图片 / 视频
-                </button>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  { id: 'html', label: '网页 / 动效代码', icon: Code2 },
+                  { id: 'svg', label: '图标 / SVG 集', icon: Shapes },
+                  { id: 'media', label: '动图 / 视频 / 视觉', icon: Film },
+                  { id: 'tokens', label: '配色 / CSS 变量', icon: Palette },
+                ].map((m) => {
+                  const Icon = m.icon;
+                  const active = previewMode === m.id;
+                  return (
+                    <button
+                      type="button"
+                      key={m.id}
+                      onClick={() => {
+                        setPreviewMode(m.id as PreviewMode);
+                        if (m.id === 'svg') setCategoryId('icons-svg');
+                        if (m.id === 'tokens') setCategoryId('design-tokens');
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded-full px-3 py-2.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-[#f5f5f5] text-[#09090b]'
+                          : 'ms-tactile-pill text-[#a3a3a3] hover:text-white'
+                      }`}
+                    >
+                      <Icon size={14} />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
+
+            {/* Clean Icon-Only Drag & Drop / Click / Ctrl+V Paste Zone (Text Removed!) */}
+            <div
+              tabIndex={0}
+              role="button"
+              aria-label="拖拽、点击或 Ctrl+V 粘贴上传"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleFilesUpload(e.dataTransfer.files);
+              }}
+              className="group flex cursor-pointer items-center justify-center rounded-2xl border border-dashed border-[#3d3d3d] bg-[#1c1c1c] py-4 transition hover:border-[#6e6e6e] hover:bg-[#222222] focus:border-white/50 focus:outline-none"
+            >
+              <div className="ms-tactile-pill flex h-11 w-11 items-center justify-center rounded-xl text-[#ececec] transition group-hover:scale-105 group-hover:text-white">
+                {uploadingMedia ? (
+                  <RefreshCw size={20} className="animate-spin" />
+                ) : (
+                  <UploadCloud size={20} />
+                )}
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
