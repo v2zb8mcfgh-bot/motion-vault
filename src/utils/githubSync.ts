@@ -136,8 +136,8 @@ export async function verifyGithubConnection(
 export async function fetchVaultFromGithub(
   cfg: GithubCloudConfig = loadCloudConfig()
 ): Promise<PersistedVault | null> {
-  // 1. Try real-time GitHub Contents API if owner & repo are configured
-  if (cfg.owner && cfg.repo) {
+  // 1A. When token is provided, use real-time GitHub Contents API (supports private repos + 5000 req/hr)
+  if (cfg.owner && cfg.repo && cfg.token) {
     try {
       const apiUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${VAULT_REPO_PATH}?ref=${encodeURIComponent(
         cfg.branch || 'main'
@@ -158,7 +158,22 @@ export async function fetchVaultFromGithub(
         }
       }
     } catch {
-      // Fallback to static deployed /cloud-data/vault.json
+      // Fallback below
+    }
+  }
+
+  // 1B. Public fast-path without 60/hr API rate limit or 1MB base64 cap
+  if (cfg.owner && cfg.repo) {
+    try {
+      const rawUrl = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${encodeURIComponent(
+        cfg.branch || 'main'
+      )}/${VAULT_REPO_PATH}?_t=${Date.now()}`;
+      const rawRes = await fetch(rawUrl, { cache: 'no-store' });
+      if (rawRes.ok) {
+        return (await rawRes.json()) as PersistedVault;
+      }
+    } catch {
+      // Fallback to static deployed ./cloud-data/vault.json
     }
   }
 

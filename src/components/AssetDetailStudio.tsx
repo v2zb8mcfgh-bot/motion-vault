@@ -284,7 +284,7 @@ export function AssetDetailStudio({
                       智能等比缩放 ({currentScalePct}%)
                     </option>
                     <option value="desktop-1440" className="bg-[#181818]">
-                      桌面整页 1440×810 ({currentScalePct}%)
+                      桌面整页 1600×900 ({currentScalePct}%)
                     </option>
                     <option value="component-960" className="bg-[#181818]">
                       组件特写 960×540 ({currentScalePct}%)

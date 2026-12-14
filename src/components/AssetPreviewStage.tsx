@@ -136,9 +136,9 @@ export function AssetPreviewStage({
   // Compute Virtual Resolution (vw, vh) for proportional scaling
   const virtualSpec = useMemo((): { vw: number; vh: number; fluid: boolean; framed: boolean } => {
     if (compact) {
-      // 3:2 card thumbnails: full web pages render at 1350x900 desktop, components at 510x340
+      // 3:2 card thumbnails: full web pages render at 1500x1000 desktop, components at 510x340
       return fullPage
-        ? { vw: 1350, vh: 900, fluid: false, framed: false }
+        ? { vw: 1500, vh: 1000, fluid: false, framed: false }
         : { vw: 510, vh: 340, fluid: false, framed: false };
     }
 
@@ -155,15 +155,15 @@ export function AssetPreviewStage({
       return { vw: 0, vh: 0, fluid: true, framed: false };
     }
     if (scalePreset === 'desktop-1440') {
-      return { vw: 1440, vh: 810, fluid: false, framed: false };
+      return { vw: 1600, vh: 900, fluid: false, framed: false };
     }
     if (scalePreset === 'component-960') {
       return { vw: 960, vh: 540, fluid: false, framed: false };
     }
 
-    // Default 'auto': full web pages use 1440x810 (16:9 HD monitor), isolated components use 960x540 (16:9 closeup)
+    // Default 'auto': full web pages use 1600x900 (16:9 HD desktop), isolated components use 960x540 (16:9 closeup)
     return fullPage
-      ? { vw: 1440, vh: 810, fluid: false, framed: false }
+      ? { vw: 1600, vh: 900, fluid: false, framed: false }
       : { vw: 960, vh: 540, fluid: false, framed: false };
   }, [compact, viewportWidth, scalePreset, fullPage]);
 
