@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --ms-bg: #121212;
+    --ms-canvas-deep: #0c0c0c;
+    --ms-sidebar: #171717;
+    --ms-surface: #1c1c1c;
+    --ms-pill: #202020;
+    --ms-card: #181818;
+    --ms-border: #2a2a2a;
+    --ms-border-top: #3b3b3b;
+    --ms-fg: #f5f5f5;
+    --ms-muted: #9e9e9e;
+    --ms-accent-flame: #ff5a43;
+    --ms-accent-cobalt: #1a40ff;
+  }
+
+  body {
+    font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background-color: #121212;
+    color: #f5f5f5;
+    overflow-x: hidden;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  .font-editorial {
+    font-family: 'Instrument Serif', Georgia, serif;
+  }
+}
+
+/* MotionSites signature tactile top-lit pill & surface button */
+.ms-tactile-pill {
+  background-color: #202020;
+  border-top: 1px solid #3d3d3d;
+  border-right: 1px solid #2a2a2a;
+  border-bottom: 1px solid #262626;
+  border-left: 1px solid #2a2a2a;
+}
+
+.ms-tactile-pill:hover {
+  background-color: #272727;
+  border-top-color: #4d4d4d;
+}
+
+/* MotionSites signature liquid chrome / ice-white primary CTA */
+.ms-chrome-cta {
+  background-image: linear-gradient(to top, rgb(207, 222, 246) 15%, rgb(252, 252, 252) 85%);
+  color: #09090b;
+  border-top: 1.5px solid #ffffff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ms-chrome-cta:hover {
+  filter: brightness(1.03);
+  transform: translateY(-0.5px);
+}
+
+/* MotionSites warm solar flame gradient text (Zero Purple!) */
+@keyframes msGradientShift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.ms-solar-text {
+  background-image: radial-gradient(
+    85% 120% at 35% 35%,
+    rgb(220, 234, 252) 0%,
+    rgb(255, 236, 209) 45%,
+    rgb(235, 72, 24) 90%
+  );
+  background-size: 180% 180%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: msGradientShift 6s ease-in-out infinite;
+}
+
+.ms-solar-badge-border {
+  position: relative;
+}
+.ms-solar-badge-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(220, 234, 252, 0.7), rgba(255, 224, 186, 0.8), rgba(235, 72, 24, 0.85));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Clean neutral carbon scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #121212;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2c2c2c;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #404040;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Stage background patterns */
+.ms-grid-bg {
+  background-color: #111111;
+  background-size: 26px 26px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+}
+
+.ms-checker-light {
+  background-color: #f5f5f4;
+  background-image: radial-gradient(#d6d3d1 1px, transparent 1px);
+  background-size: 16px 16px;
+}

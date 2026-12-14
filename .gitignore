@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vite/
+*.local
+.env
+.env.*
+!.env.example
+!.env.production
+双击直接打开网页.html
+storage/
